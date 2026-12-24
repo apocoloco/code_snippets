@@ -23,3 +23,9 @@ Jupyter, Outlook `.msg`, or pasted text. Scanned PDFs need OCR first.
 | ↑ / ↓ | Speed ±25 WPM |
 
 Tests: `pip install pytest && pytest`
+
+## Phone version
+
+`phone/` is a static page that converts files in the browser, with no Python or server.
+It uses [PDF.js](https://mozilla.github.io/pdf.js/) and [JSZip](https://stuk.github.io/jszip/)
+instead of MarkItDown. To try it locally: `python -m http.server -d phone`.
