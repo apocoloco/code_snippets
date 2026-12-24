@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSVP Reader</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eef1f0, #14191b);
+  --panel: light-dark(#ffffff, #1d2427);
+  --ink: light-dark(#182022, #e6ecea);
+  --muted: light-dark(#566366, #93a1a2);
+  --line: light-dark(#c9d1d0, #364145);
+  --pivot: light-dark(#cf2f1c, #ff6f5a);
+  --action: light-dark(#17555a, #8fd0cf);
+  --on-action: light-dark(#ffffff, #10201f);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+button, select, textarea { font: inherit; color: inherit; }
+button, select { min-height: 44px; padding: 0 1rem; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); cursor: pointer; }
+button.primary { background: var(--action); border-color: var(--action); color: var(--on-action); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+input[type=range] { accent-color: var(--action); width: 100%; height: 28px; margin: 0; cursor: pointer; }
+
+#home { max-width: 40rem; margin: 0 auto; padding: 8vh 1.25rem 3rem; display: grid; gap: 1.25rem; }
+#home h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
+#drop { display: grid; place-items: center; gap: .25rem; padding: 3rem 1rem; text-align: center;
+  border: 2px dashed var(--line); border-radius: 12px; background: var(--panel); cursor: pointer; }
+#drop:hover, #drop.over { border-color: var(--action); }
+#drop:focus-within { outline: 3px solid var(--action); outline-offset: 2px; }
+#drop strong { font-size: 1.15rem; }
+#drop span { color: var(--muted); }
+#file { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+textarea { width: 100%; min-height: 8rem; padding: .75rem; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); resize: vertical; }
+label.field { display: grid; gap: .4rem; }
+#paste { display: grid; gap: .75rem; justify-items: start; }
+#paste label { width: 100%; }
+#status { margin: 0; min-height: 1.5rem; }
+#status.error { color: var(--pivot); }
+#resume { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#reader { height: 100vh; height: 100dvh; display: flex; flex-direction: column; max-width: 60rem;
+  margin: 0 auto; padding: .75rem 1.25rem 1.25rem; gap: .75rem; }
+.bar { display: flex; align-items: center; gap: .75rem; }
+#title { flex: 1; min-width: 0; margin: 0; font-size: 1rem; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sections { min-width: 0; max-width: 45%; }
+#stage { flex: 1 1 9rem; min-height: 8rem; display: grid; align-content: center; cursor: pointer; overflow: hidden; }
+/* Equal side columns keep the pivot letter in exactly the same spot. */
+#word { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); padding: 1.1rem 0;
+  font-size: var(--size); line-height: 1.2; white-space: pre; position: relative; font-weight: 500;
+  border-block: 1px solid var(--line); }
+#word::before, #word::after { content: ""; position: absolute; left: 50%; width: 2px; height: .7rem;
+  margin-left: -1px; background: var(--pivot); }
+#word::before { top: 0; } #word::after { bottom: 0; }
+#left { text-align: right; } #mid { color: var(--pivot); }
+#context { flex: 0 1 11rem; min-height: 0; overflow-y: auto; padding: .75rem 1rem; border-radius: 8px;
+  background: var(--panel); color: var(--muted); }
+#context p { margin: 0 0 .6rem; max-width: 65ch; }
+#context p.h { font-weight: 700; color: var(--ink); }
+#context span { cursor: pointer; border-radius: 3px; }
+#context span:hover { color: var(--ink); text-decoration: underline; }
+#context .now { background: var(--action); color: var(--on-action); padding: 0 .15em; }
+.row { display: flex; justify-content: space-between; color: var(--muted); font-size: .9rem;
+  font-variant-numeric: tabular-nums; }
+#controls { justify-content: center; flex-wrap: wrap; }
+#play { min-width: 7rem; }
+#speed { flex: 1 1 14rem; display: grid; }
+#speed output { color: var(--ink); font-weight: 600; }
+/* While reading, everything but the word steps back. */
+.quiet { transition: opacity .25s; }
+.playing .quiet { opacity: .25; }
+.playing .quiet:hover, .playing .quiet:focus-within { opacity: 1; }
+.playing #context { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .quiet { transition: none; } }
+@media (max-width: 480px) { #controls { gap: .5rem; } #controls button { flex: 1 1 0; min-width: 0; padding: 0 .4rem; } #speed { flex-basis: 100%; } }
+@media (max-height: 480px) { #context { display: none; } #stage { min-height: 5rem; } }
+</style>
+</head>
+<body>
+<main id="home">
+  <h1>Read one word at a time</h1>
+  <button id="resume" class="primary" hidden></button>
+  <label id="drop">
+    <input id="file" type="file" accept=".pdf,.docx,.pptx,.xlsx,.xls,.epub,.html,.htm,.md,.markdown,.txt,.csv,.json,.xml,.ipynb,.msg">
+    <strong>Choose a file or drop it here</strong>
+    <span>PDF, Word, PowerPoint, Excel, EPUB, HTML or text</span>
+  </label>
+  <p id="status" role="status"></p>
+  <form id="paste">
+    <label class="field">Or paste text <textarea id="text"></textarea></label>
+    <button>Read pasted text</button>
+  </form>
+</main>
+
+<main id="reader" hidden>
+  <div class="bar quiet">
+    <button id="close">Close</button>
+    <h1 id="title"></h1>
+    <select id="sections" aria-label="Jump to section"></select>
+  </div>
+  <div id="stage" title="Click to play or pause">
+    <div id="word"><span id="left"></span><span id="mid"></span><span id="right"></span></div>
+  </div>
+  <div id="context" aria-label="Surrounding text. Click a word to jump to it."></div>
+  <div class="quiet">
+    <input id="seek" type="range" min="0" value="0" aria-label="Position">
+    <div class="row"><span id="percent"></span><span id="left-time"></span></div>
+  </div>
+  <div class="bar quiet" id="controls">
+    <button id="back" aria-label="Back one sentence">← Sentence</button>
+    <button id="play" class="primary">Play</button>
+    <button id="next" aria-label="Forward one sentence">Sentence →</button>
+    <label id="speed"><span class="row"><span>Speed</span><output id="wpm-out"></output></span>
+      <input id="wpm" type="range" min="100" max="1200" step="25"></label>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('rsvp.' + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('rsvp.' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem('rsvp.' + k); } catch {} },
+};
+
+let words = [], blocks = [], remaining = [], i = 0, playing = false;
+let frame = 0, due = 0, ramp = 0, wpm = store.get('wpm') || 300;
+
+// ---------- text -> words ----------
+const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const MAX_LEN = 22;
+
+function split(text) {
+  const out = [];
+  for (const token of text.replace(/([\p{L}\p{N}][—–]|—)(?=[\p{L}])/gu, '$1 ').split(/\s+/)) {
+    if (!token) continue;
+    if (NO_SPACES.test(token) && window.Intl?.Segmenter) {
+      for (const s of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(token))
+        s.isWordLike || !out.length ? out.push(s.segment) : out[out.length - 1] += s.segment;
+    } else if (!/[\p{L}\p{N}]/u.test(token) && out.length && token.length < 4) {
+      out[out.length - 1] += ' ' + token;          // a lone dash or bullet isn't a word
+    } else if (token.length > MAX_LEN) {
+      let part = '';                               // break monsters at natural joints
+      for (const piece of token.match(/[^-\/_.]{1,20}[-\/_.]*|[-\/_.]+/g)) {
+        if (part && (part + piece).length > MAX_LEN) { out.push(part); part = ''; }
+        part += piece;
+      }
+      out.push(part);
+    } else out.push(token);
+  }
+  return out;
+}
+
+const ABBREV = /^(?:mr|mrs|ms|dr|prof|st|vs|etc|fig|no|e\.g|i\.e|al|[a-z])\.$/i;
+const endsSentence = t => /[.!?。！？…]["'”’)\]]*$/.test(t) && !ABBREV.test(t.replace(/^\W+/, ''));
+
+function load(doc) {
+  words = []; blocks = doc.blocks;
+  let start = true;
+  blocks.forEach((b, bi) => {
+    start = true;
+    b.first = words.length;
+    const list = split(b.text);
+    list.forEach((t, k) => {
+      const end = endsSentence(t), last = k === list.length - 1;
+      let weight = 1 + Math.max(0, t.length - 8) * .05;
+      if (/\d/.test(t)) weight += .3;
+      if (last) weight += b.heading ? 2 : 1.4;
+      else if (end) weight += 1.1;
+      else if (/[,;:—–)]["'”’]*$/.test(t)) weight += .5;
+      words.push({ t, b: bi, start, weight });
+      start = end;
+    });
+  });
+  // Scale the pauses so the average really is the chosen WPM.
+  const mean = words.reduce((s, w) => s + w.weight, 0) / words.length;
+  remaining = new Float64Array(words.length + 1);
+  for (let k = words.length - 1; k >= 0; k--)
+    remaining[k] = remaining[k + 1] + (words[k].weight /= mean);
+}
+
+// ---------- drawing ----------
+const pivotAt = n => n < 2 ? 0 : n < 6 ? 1 : n < 10 ? 2 : n < 14 ? 3 : 4;
+let half = 300, base = 60;
+
+function measure() {
+  half = $('word').clientWidth / 2;
+  base = Math.min(76, Math.max(34, innerWidth * .085));
+}
+
+function draw() {
+  const t = words[i].t;
+  let left = '', mid = '', right = '';
+  if (RTL.test(t)) mid = t;                        // splitting would break joined letters
+  else {
+    const chars = [...t], lead = t.match(/^[^\p{L}\p{N}]*/u)[0].length;
+    const core = t.replace(/[^\p{L}\p{N}]+$/u, '').length - lead;
+    const p = Math.min(chars.length - 1, lead + pivotAt(core));
+    left = chars.slice(0, p).join(''); mid = chars[p]; right = chars.slice(p + 1).join('');
+  }
+  $('left').textContent = left; $('mid').textContent = mid; $('right').textContent = right;
+  // Shrink only the words that wouldn't fit beside the pivot.
+  const el = $('word');
+  el.style.setProperty('--size', base + 'px');
+  const need = Math.max($('right').scrollWidth, $('left').scrollWidth) + $('mid').offsetWidth / 2;
+  if (need > half) el.style.setProperty('--size', Math.floor(base * half / need * .96) + 'px');
+
+  $('seek').value = i;
+  $('percent').textContent = Math.round(i / Math.max(1, words.length - 1) * 100) + '%';
+  const min = remaining[i] / wpm;
+  $('left-time').textContent = min < 1 ? 'Less than a minute left'
+    : min < 60 ? `${Math.round(min)} min left` : `${Math.floor(min / 60)} h ${Math.round(min % 60)} min left`;
+}
+
+function drawContext() {
+  const box = $('context'), from = Math.max(0, i - 120), to = Math.min(words.length, i + 160);
+  box.replaceChildren();
+  let p, block = -1, now;
+  for (let k = from; k < to; k++) {
+    if (words[k].b !== block) {
+      block = words[k].b;
+      p = box.appendChild(document.createElement('p'));
+      if (blocks[block].heading) p.className = 'h';
+    }
+    const s = document.createElement('span');
+    s.textContent = words[k].t; s.dataset.i = k;
+    if (k === i) { s.className = 'now'; now = s; }
+    p.append(s, ' ');
+  }
+  box.scrollTop += now.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
+  // Keep the section menu in step.
+  const sel = $('sections');
+  let current = 0;
+  [...sel.options].forEach((o, k) => { if (+o.value <= i) current = k; });
+  sel.selectedIndex = current;
+}
+
+// ---------- playback ----------
+const delay = () => 60000 / wpm * words[i].weight * (1 + ramp * .15);
+
+function tick(now) {
+  if (!playing) return;
+  if (now - due > 300) due = now;                  // recover from a stall without racing
+  let moved = false;
+  if (now >= due) {
+    if (i >= words.length - 1) return pause();
+    i++; ramp = Math.max(0, ramp - 1); due += delay(); moved = true;
+  }
+  if (moved) draw();
+  frame = requestAnimationFrame(tick);
+}
+
+function play() {
+  if (playing) return;
+  if (i >= words.length - 1) i = 0;
+  playing = true; ramp = 5;                        // ease in over the first few words
+  $('reader').classList.add('playing'); $('play').textContent = 'Pause';
+  draw(); due = performance.now() + delay();
+  frame = requestAnimationFrame(tick);
+}
+
+function pause() {
+  playing = false; cancelAnimationFrame(frame);
+  $('reader').classList.remove('playing'); $('play').textContent = 'Play';
+  draw(); drawContext(); save();
+}
+const toggle = () => playing ? pause() : play();
+const save = () => { if (words.length) store.set('pos', i); };
+
+function seek(k) {
+  i = Math.min(words.length - 1, Math.max(0, k));
+  draw();
+  if (playing) { ramp = 3; due = performance.now() + delay(); } else { drawContext(); save(); }
+}
+function sentence(dir) {
+  let k = i;
+  if (dir < 0) {
+    // Near a sentence's start, go to the one before it; otherwise restart this one.
+    while (k > 0 && !words[k].start) k--;
+    if (i - k < 3 && k > 0) { k--; while (k > 0 && !words[k].start) k--; }
+  } else {
+    do k++; while (k < words.length && !words[k].start);
+  }
+  seek(k);
+}
+function setWpm(v) {
+  wpm = Math.min(1200, Math.max(100, v));
+  $('wpm').value = wpm; $('wpm-out').textContent = wpm + ' WPM';
+  store.set('wpm', wpm);
+  if (words.length) draw();
+}
+
+// ---------- opening ----------
+function open(doc, at = 0) {
+  load(doc);
+  $('home').hidden = true; $('reader').hidden = false;
+  $('title').textContent = doc.title;
+  $('seek').max = words.length - 1;
+  const heads = blocks.filter(b => b.heading), sel = $('sections');
+  sel.replaceChildren(...heads.map(b => new Option(b.text.slice(0, 60), b.first)));
+  if (heads.length && heads[0].first > 0) sel.prepend(new Option('Start', 0));
+  sel.hidden = !heads.length;
+  measure(); setWpm(wpm); seek(at);
+  $('play').focus({ preventScroll: true });
+}
+
+function say(msg, error) { $('status').textContent = msg; $('status').classList.toggle('error', !!error); }
+
+let busy = false;
+async function convert(form, label) {
+  if (busy) return;
+  busy = true; say(label);
+  try {
+    const res = await fetch('/api/convert', { method: 'POST', body: form });
+    const doc = await res.json().catch(() => ({ error: 'Something went wrong. Try again.' }));
+    if (!res.ok) return say(doc.error, true);
+    say('');
+    // Too big for browser storage? Then it just can't be resumed later.
+    if (!store.set('doc', { title: doc.title, blocks: doc.blocks })) store.del('doc');
+    store.set('pos', 0);
+    open(doc);
+  } catch { say("Can't reach the reader. Is app.py still running?", true); }
+  finally { busy = false; $('file').value = ''; }
+}
+function sendFile(f) {
+  if (!f) return;
+  const form = new FormData(); form.append('file', f);
+  convert(form, `Converting ${f.name}. Long PDFs can take a minute.`);
+}
+function offerResume() {
+  const doc = store.get('doc');
+  $('resume').hidden = !doc;
+  if (doc) { $('resume').textContent = `Continue ${doc.title}`; $('resume').onclick = () => open(doc, store.get('pos') || 0); }
+}
+
+// ---------- events ----------
+$('file').onchange = e => sendFile(e.target.files[0]);
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+addEventListener('drop', e => {
+  e.preventDefault(); $('drop').classList.remove('over');
+  if (!$('home').hidden) sendFile(e.dataTransfer.files[0]);
+});
+$('paste').onsubmit = e => {
+  e.preventDefault();
+  const form = new FormData(); form.append('text', $('text').value);
+  convert(form, 'Preparing your text.');
+};
+$('close').onclick = () => { pause(); $('reader').hidden = true; $('home').hidden = false; offerResume(); };
+$('play').onclick = $('stage').onclick = toggle;
+$('back').onclick = () => sentence(-1);
+$('next').onclick = () => sentence(1);
+$('sections').onchange = e => { seek(+e.target.value); e.target.blur(); };
+$('seek').oninput = e => seek(+e.target.value);
+$('wpm').oninput = e => setWpm(+e.target.value);
+$('context').onclick = e => { if (e.target.dataset.i) seek(+e.target.dataset.i); };
+// After a mouse click or drag, give the keyboard shortcuts back.
+for (const type of ['click', 'change'])
+  $('reader').addEventListener(type, e => {
+    if (e.target.matches('button, input') && (type === 'change' || e.detail) && !e.target.matches(':focus-visible'))
+      e.target.blur();
+  });
+addEventListener('keydown', e => {
+  if ($('reader').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = e.target.tagName;
+  if (tag === 'SELECT' || (e.key !== ' ' && tag === 'INPUT') || (e.key === ' ' && tag === 'BUTTON')) return;
+  const act = { ' ': () => e.repeat || toggle(), ArrowLeft: () => sentence(-1), ArrowRight: () => sentence(1),
+    ArrowUp: () => setWpm(wpm + 25), ArrowDown: () => setWpm(wpm - 25) }[e.key];
+  if (act) { e.preventDefault(); act(); }
+});
+addEventListener('resize', () => { if (!$('reader').hidden) { measure(); draw(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
+addEventListener('pagehide', save);
+offerResume();
+</script>
+</body>
+</html>
