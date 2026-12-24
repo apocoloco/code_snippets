@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RSVP">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14191b">
 <title>RSVP reader</title>
 <meta name="claude:search" content="A speed reader that flashes a document one word at a time, with one red letter held in a fixed spot. Open a PDF, Word, PowerPoint, Excel, EPUB, HTML or text file, or paste text, then set the speed in words per minute. Files are converted on the device. Also known as RSVP or rapid serial visual presentation, like Spritz.">
 <style>
@@ -22,6 +29,8 @@
 html, body { height: 100%; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+body { padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0); }
+#offline { margin: 0; color: var(--muted); font-size: .9rem; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
 button, select, textarea { font: inherit; color: inherit; }
 button, select, input, #stage { touch-action: manipulation; }
@@ -103,6 +112,7 @@ label.field { display: grid; gap: .4rem; }
     <label class="field">Or paste text <textarea id="text"></textarea></label>
     <div class="bar"><button>Read pasted text</button><button type="button" id="sample">Try a sample</button></div>
   </form>
+  <p id="offline" hidden></p>
 </main>
 
 <main id="reader" hidden>
@@ -393,6 +403,16 @@ addEventListener('resize', () => { if (!$('reader').hidden) { measure(); draw();
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
 addEventListener('pagehide', save);
 offerResume();
+// Offline copy. Skipped inside claude.ai, where service workers aren't allowed.
+if ('serviceWorker' in navigator && window.top === window) {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    navigator.storage?.persist?.().catch(() => {});
+    const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    $('offline').textContent = installed ? 'Works offline.'
+      : 'Saved for offline use. To install on iPhone, open in Safari, tap Share, then Add to Home Screen.';
+    $('offline').hidden = false;
+  }).catch(() => {});
+}
 // Keep unsent pasted text if the page is updated while open.
 window.claude?.hot?.snapshot(() => ({ text: $('text').value }));
 window.claude?.hot?.ready?.(d => { if (d?.text && !$('text').value) $('text').value = d.text; });

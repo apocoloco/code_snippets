@@ -29,3 +29,8 @@ Tests: `pip install pytest && pytest`
 `phone/` is a static page that converts files in the browser, with no Python or server.
 It uses [PDF.js](https://mozilla.github.io/pdf.js/) and [JSZip](https://stuk.github.io/jszip/)
 instead of MarkItDown. To try it locally: `python -m http.server -d phone`.
+
+It also installs as an offline app. Host it on GitHub Pages (Settings > Pages > Deploy from
+a branch, folder `/ (root)`), open `https://<user>.github.io/<repo>/RSVP-Reader/phone/` in
+Safari, then Share > Add to Home Screen. After changing any file in `phone/`, bump `VERSION`
+in `sw.js` so installed copies update.
